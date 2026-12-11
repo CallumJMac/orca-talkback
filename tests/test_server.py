@@ -465,3 +465,26 @@ def test_arriving_at_a_workspace_speaks_the_reply_you_missed():
     assert speaker.spoken == []
     daemon.handle_focus(focus_payload(FOCUSED))
     assert speaker.spoken == [["spoken: The RFC review is done."]]
+
+
+def test_replay_speaks_the_last_reply_of_the_chat_on_screen():
+    daemon, speaker = make_daemon({"pane-a": "All tests pass."})
+    daemon.handle_focus(focus_payload(FOCUSED))
+    daemon.handle_status(status_payload(FOCUSED, "pane-a", "working"))
+    daemon.handle_status(status_payload(FOCUSED, "pane-a", "done"))
+    assert daemon.handle_replay({}) == {"ok": True, "replayed": True}
+    assert speaker.spoken == [["spoken: All tests pass."], ["spoken: All tests pass."]]
+
+
+def test_replay_says_when_there_is_nothing_to_replay():
+    daemon, speaker = make_daemon({})
+    daemon.handle_focus(focus_payload(FOCUSED))
+    assert daemon.handle_replay({}) == {"ok": True, "replayed": False}
+    assert speaker.spoken == []
+
+
+def test_replay_over_http_returns_whether_it_replayed(server_url):
+    base_url, _ = server_url
+    request = urllib.request.Request(f"{base_url}/replay", data=b"{}", headers={"content-type": "application/json"}, method="POST")
+    with urllib.request.urlopen(request, timeout=5) as response:
+        assert json.loads(response.read()) == {"ok": True, "replayed": False}

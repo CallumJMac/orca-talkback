@@ -257,3 +257,36 @@ def test_the_latest_unheard_reply_in_the_workspace_plays():
     rules.on_status("rfc", "first-pane", "done", now=5)
     rules.on_status("rfc", "second-pane", "done", now=8)
     assert rules.on_focus("rfc", now=10) == Speak("second-pane")
+
+
+def test_replay_picks_the_chat_you_last_prompted():
+    rules = FocusRules()
+    rules.on_focus("sidebar", now=0)
+    rules.on_status("chat", "chat-pane", "done", now=0)
+    rules.on_status("chat", "chat-pane", "working", user_prompted=True, now=1)
+    rules.on_status("chat", "chat-pane", "done", now=5)
+    assert rules.replay_target() == Speak("chat-pane")
+
+
+def test_replay_falls_back_to_the_latest_finished_agent_in_the_focused_workspace():
+    rules = FocusRules()
+    rules.on_focus("workspace", now=0)
+    rules.on_status("workspace", "older-pane", "done", now=1)
+    rules.on_status("workspace", "newer-pane", "done", now=2)
+    rules.on_status("elsewhere", "other-pane", "done", now=3)
+    assert rules.replay_target() == Speak("newer-pane")
+
+
+def test_replay_matches_a_worktree_by_its_list_id():
+    rules = FocusRules()
+    rules.on_focus("identity:wt", now=0)
+    rules.on_status("folder", "pane", "done", workspace_list_id="identity:wt", now=1)
+    assert rules.replay_target() == Speak("pane")
+
+
+def test_nothing_to_replay_while_the_chat_on_screen_is_still_working():
+    rules = FocusRules()
+    rules.on_focus("workspace", now=0)
+    rules.on_status("workspace", "pane", "working", now=1)
+    assert rules.replay_target() is None
+    assert FocusRules().replay_target() is None

@@ -60,6 +60,19 @@ class FocusRules:
         self._prompted_pane: str | None = None
         # Replies that finished while you were elsewhere: the pane's workspace ids and when it finished.
         self._unheard: dict[str, tuple[tuple[str | None, str | None], float]] = {}
+        # Each pane's workspace ids and when it last finished, for replaying the chat on screen.
+        self._pane_workspaces: dict[str, tuple[str | None, str | None]] = {}
+        self._finished_at: dict[str, float] = {}
+
+    def replay_target(self) -> Speak | None:
+        """The finished reply on screen: the chat you last prompted, else the latest one in the focused workspace."""
+        if self._prompted_pane is not None:
+            return Speak(self._prompted_pane) if self._pane_states.get(self._prompted_pane) == "done" else None
+        focused = self.focused_workspace_id
+        finished = [(finished_at, pane) for pane, finished_at in self._finished_at.items()
+                    if focused is not None and focused in self._pane_workspaces.get(pane, ())
+                    and self._pane_states.get(pane) == "done"]
+        return Speak(max(finished)[1]) if finished else None
 
     def on_focus(self, workspace_id: str | None, now: float = 0.0) -> Action | None:
         if workspace_id == self.focused_workspace_id:
@@ -93,6 +106,9 @@ class FocusRules:
     ) -> Action | None:
         previous_state = self._pane_states.get(pane_key)
         self._pane_states[pane_key] = state
+        self._pane_workspaces[pane_key] = (workspace_id, workspace_list_id)
+        if state == "done" and previous_state != "done":
+            self._finished_at[pane_key] = now
         if state == "working":
             self._unheard.pop(pane_key, None)
         if previous_state == state:

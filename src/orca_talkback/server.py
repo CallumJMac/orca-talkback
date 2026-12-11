@@ -141,6 +141,17 @@ class VoiceDaemon:
                 return False
             return not (self._session_workspace_ids.get(session_id, set()) & self._muted_workspace_ids)
 
+    def handle_replay(self, payload: dict) -> dict:
+        """The replay button: speak the latest finished reply of the chat on screen again."""
+        with self._lock:
+            action = self._rules.replay_target()
+            if action is None:
+                self._log("[replay] nothing finished on screen to replay")
+                return {"ok": True, "replayed": False}
+            self._log(f"[replay] {action.pane_key}")
+            self._apply(action)
+            return {"ok": True, "replayed": True}
+
     def handle_stop(self, payload: dict) -> None:
         self._log("[stop] requested")
         with self._lock:
@@ -214,12 +225,13 @@ def make_server(
     port: int = 47823,
     log: Callable[[str], None] = print,
 ) -> ThreadingHTTPServer:
-    routes: dict[str, Callable[[dict], None]] = {
+    routes: dict[str, Callable[[dict], dict | None]] = {
         "/focus": daemon.handle_focus,
         "/status": daemon.handle_status,
         "/stop": daemon.handle_stop,
         "/mutes": daemon.handle_mutes,
         "/prompt": daemon.handle_prompt,
+        "/replay": daemon.handle_replay,
     }
 
     class Handler(BaseHTTPRequestHandler):
@@ -251,7 +263,7 @@ def make_server(
                 payload = json.loads(self.rfile.read(length) or b"{}")
                 if not isinstance(payload, dict):
                     raise ValueError("payload must be a JSON object")
-                route(payload)
+                result = route(payload)
             except ValueError as error:  # includes json.JSONDecodeError
                 self._respond(400, {"error": str(error)})
                 return
@@ -259,7 +271,7 @@ def make_server(
                 log(f"[error] {self.path}: {error!r}")
                 self._respond(500, {"error": "internal error"})
                 return
-            self._respond(200, {"ok": True})
+            self._respond(200, result if isinstance(result, dict) else {"ok": True})
 
         def _respond(self, status: int, body: dict) -> None:
             encoded = json.dumps(body).encode()
