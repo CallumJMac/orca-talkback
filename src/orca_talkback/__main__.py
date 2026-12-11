@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 import urllib.request
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
@@ -79,6 +80,39 @@ def model_cache_dir() -> Path:
 
 
 VISIBILITY_CHECK_SECONDS = 0.5
+
+
+# CoreAudio occasionally deadlocks a stream; nothing in this process can play again after that.
+AUDIO_STALL_SECONDS = 15
+AUDIO_STALL_EXIT_CODE = 75  # EX_TEMPFAIL, only if restarting in place fails
+
+
+def restart_in_place() -> None:
+    """Replace this process with a fresh copy of itself: the deadlocked audio threads and locks vanish."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    try:
+        os.execv(sys.executable, [sys.executable, *sys.argv])
+    except OSError as error:
+        log(f"[speaker] restart failed ({error!r}); exiting")
+        os._exit(AUDIO_STALL_EXIT_CODE)
+
+
+def check_audio(speaker: Speaker, restart: Callable[[], None] = restart_in_place) -> None:
+    """Restart the daemon when playback has been stuck inside macOS audio for too long."""
+    stalled = speaker.stalled_seconds()
+    if stalled > AUDIO_STALL_SECONDS:
+        log(f"[speaker] audio has been stuck inside macOS audio for {stalled:.0f} s; restarting the daemon")
+        restart()
+
+
+def start_audio_watchdog(speaker: Speaker) -> None:
+    def watch() -> None:
+        while True:
+            time.sleep(1)
+            check_audio(speaker)
+
+    threading.Thread(target=watch, name="audio-watchdog", daemon=True).start()
 
 
 def start_visibility_watch(daemon: VoiceDaemon) -> None:
@@ -162,6 +196,7 @@ def main(argv: list[str] | None = None) -> None:
         open_input=choose_microphone(args.input_device) if args.barge_in else None,
         make_detector=detector_factory, refresh_devices=refresh_sounddevice_devices, log=log,
     )
+    start_audio_watchdog(speaker)
     daemon = VoiceDaemon(
         FocusRules(), speaker, last_assistant_message,
         spoken_sentences,

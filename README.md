@@ -214,6 +214,7 @@ Set `ORCA_CLI_COMMAND` if your `orca` binary lives somewhere unusual.
 |---|---|---|
 | Nothing is ever spoken | Daemon not running, or plugin not installed | `curl -s 127.0.0.1:47823/health`; `orca plugin list` should show `talkback` running |
 | One agent never speaks | Its workspace was not on screen when it finished, or you moved on before returning to Orca | By design. Run with `--verbose` to see every event and which workspace Orca reports as focused |
+| Replies go silent until a restart | macOS audio deadlocked a stream (`previous playback did not stop` in the log) | Fixed in 0.1.4: the daemon notices after 15 s and restarts itself in place |
 | It stops when another window covers Orca | Replies only play while an Orca window is visible | By design; pass `--speak-when-hidden` to keep listening anyway |
 | It reads the reply word for word | The agent did not write a spoken line | Check the voice-mode hook is installed (see [Speaking or reading](#speaking-or-reading)) and that Talkback is on for the session |
 | Talking over it never stops it | The system input is a virtual device (Zoom, BlackHole), permission was denied, or the threshold is too strict | Check the `[audio] barge-in microphone:` line at startup and pass `--input-device "MacBook Pro Microphone"`; allow your terminal under System Settings, Privacy & Security, Microphone; try `--vad-threshold 0.6` |

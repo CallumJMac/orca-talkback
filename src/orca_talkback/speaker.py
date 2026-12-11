@@ -46,6 +46,8 @@ class Speaker:
     refresh_devices() rereads the audio device list. It is only called when a stream fails to
     open (a headset reconnected since startup), because refreshing after every reply leaves
     macOS audio resources behind and playback gradually starts to underrun.
+    stalled_seconds() reports how long a playback thread has been stuck inside the audio
+    system, which CoreAudio occasionally deadlocks, so the daemon can restart itself.
     """
 
     def __init__(
@@ -56,6 +58,7 @@ class Speaker:
         make_detector: Callable[[], Any] | None = None,
         refresh_devices: Callable[[], None] | None = None,
         log: Callable[[str], None] = print,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._synthesize = synthesize
         self._open_output = open_output
@@ -63,6 +66,9 @@ class Speaker:
         self._make_detector = make_detector
         self._refresh_devices = refresh_devices
         self._log = log
+        self._clock = clock
+        # When each live playback thread last made progress (wrote audio or waited for synthesis).
+        self._progress: dict[threading.Thread, float] = {}
         self._lock = threading.Lock()
         self._cancel = threading.Event()
         self._thread: threading.Thread | None = None
@@ -110,7 +116,22 @@ class Speaker:
             if self._thread.is_alive():
                 self._log("[speaker] previous playback did not stop within 2 s")
 
+    def stalled_seconds(self) -> float:
+        """How long the most stuck live playback thread has gone without progress; 0 when none."""
+        now = self._clock()
+        return max((now - at for thread, at in list(self._progress.items()) if thread.is_alive()), default=0.0)
+
+    def _mark_progress(self) -> None:
+        self._progress[threading.current_thread()] = self._clock()
+
     def _play(self, sentences: Iterator[str], cancel: threading.Event) -> None:
+        self._mark_progress()
+        try:
+            self._play_reply(sentences, cancel)
+        finally:
+            self._progress.pop(threading.current_thread(), None)
+
+    def _play_reply(self, sentences: Iterator[str], cancel: threading.Event) -> None:
         synthesized: queue.Queue = queue.Queue(maxsize=1)
         threading.Thread(
             target=self._synthesize_ahead, args=(sentences, synthesized, cancel), daemon=True,
@@ -234,6 +255,7 @@ class Speaker:
                 try:
                     return synthesized.get(timeout=0.1)
                 except queue.Empty:
+                    self._mark_progress()  # waiting for synthesis is not stuck
                     continue
             try:
                 return synthesized.get_nowait()
@@ -257,6 +279,7 @@ class Speaker:
                 return False
             written_at = time.perf_counter()
             underflowed = output_stream.write(frames[start:start + WRITE_BLOCK_SAMPLES])
+            self._mark_progress()
             self._playback_stats.record(written_at - checked_at, time.perf_counter() - written_at, underflowed is True)
         return True
 

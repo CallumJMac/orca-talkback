@@ -372,3 +372,38 @@ def test_a_microphone_chosen_by_name_is_looked_up_again_on_each_open():
         open_named_input(lambda chunk: None, name="External Microphone",
                          query_devices=lambda devices=devices: devices, open_input=open_input)
     assert opened == [1, 0]
+
+
+def test_a_reply_wedged_inside_the_audio_system_is_reported_as_stalled():
+    release = threading.Event()
+    now = [100.0]
+
+    class WedgedOutput(FakeOutput):
+        def write(self, block):
+            release.wait(5)  # like a write or stop stuck on a CoreAudio lock
+
+    speaker = Speaker(lambda text: (np.ones(SAMPLE_RATE, dtype=np.float32), SAMPLE_RATE),
+                      lambda sample_rate: WedgedOutput(), log=lambda line: None, clock=lambda: now[0])
+    speaker.speak(["Stuck."])
+    time.sleep(0.2)
+    now[0] += 20
+    assert speaker.stalled_seconds() >= 20
+    release.set()
+    speaker.wait(5)
+    assert speaker.stalled_seconds() == 0
+
+
+def test_healthy_playback_and_slow_synthesis_are_not_stalled():
+    now = [100.0]
+
+    def slow_synthesis(text):
+        time.sleep(0.3)
+        now[0] += 0.3
+        return np.ones(SAMPLE_RATE // 20, dtype=np.float32), SAMPLE_RATE
+
+    speaker = Speaker(slow_synthesis, lambda sample_rate: FakeOutput(), log=lambda line: None, clock=lambda: now[0])
+    speaker.speak(["One.", "Two."])
+    time.sleep(0.15)
+    assert speaker.stalled_seconds() < 1
+    speaker.wait(5)
+    assert speaker.stalled_seconds() == 0
