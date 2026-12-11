@@ -5,6 +5,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -38,6 +39,9 @@ class VoiceDaemon:
         self._unconfirmed_wakeups: dict[str, float] = {}
         # The reply that finished while Orca was hidden: its pane and when it finished.
         self._held_reply: tuple[str, float] | None = None
+        # Where finished panes are saved so the replay button survives restarts, and what was last written.
+        self._replay_memory_path: Path | None = None
+        self._saved_replay_memory = ""
         self._verbose = verbose
         self._orca_visible_check = orca_visible_check
         # Voice mode: which workspaces the Talkback plugin muted, and each agent session's workspace ids.
@@ -94,6 +98,7 @@ class VoiceDaemon:
                 payload.get("workspaceId"), pane_key, state, workspace_list_id=payload.get("workspaceListId"),
                 user_prompted=user_prompted, now=self._clock(),
             )
+            self._save_replay_memory()
             if action is not None:
                 self._log(f"[status] {pane_key} {state} -> {describe_action(action)}")
             self._apply(action)
@@ -141,8 +146,36 @@ class VoiceDaemon:
                 return False
             return not (self._session_workspace_ids.get(session_id, set()) & self._muted_workspace_ids)
 
+    def load_replay_memory(self, path: Path) -> None:
+        """Restore the finished panes an earlier run saved; a missing or broken file is ignored."""
+        self._replay_memory_path = path
+        try:
+            entries = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return
+        if isinstance(entries, list):
+            with self._lock:
+                self._rules.load_replay_memory([entry for entry in entries if isinstance(entry, dict)])
+
+    def _save_replay_memory(self) -> None:
+        if self._replay_memory_path is None:
+            return
+        encoded = json.dumps(self._rules.replay_memory())
+        if encoded == self._saved_replay_memory:
+            return
+        try:
+            self._replay_memory_path.parent.mkdir(parents=True, exist_ok=True)
+            partial = self._replay_memory_path.with_suffix(".part")
+            partial.write_text(encoded)
+            partial.replace(self._replay_memory_path)
+            self._saved_replay_memory = encoded
+        except OSError as error:
+            self._log(f"[replay] could not save the replay memory: {error!r}")
+
     def handle_replay(self, payload: dict) -> dict:
         """The replay button: speak the latest finished reply of the chat on screen again."""
+        if isinstance(payload.get("context"), dict):
+            self.handle_focus({"context": payload["context"]})  # a freshly restarted daemon learns what is on screen
         with self._lock:
             action = self._rules.replay_target()
             if action is None:

@@ -203,6 +203,7 @@ def main(argv: list[str] | None = None) -> None:
         log=log, verbose=args.verbose,
         orca_visible_check=None if args.speak_when_hidden else orca_is_visible,
     )
+    daemon.load_replay_memory(model_cache_dir() / "replay-memory.json")
     if not args.speak_when_hidden:
         log("[speak] only while an Orca window is visible on a screen (--speak-when-hidden to change)")
         start_visibility_watch(daemon)

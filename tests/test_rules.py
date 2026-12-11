@@ -290,3 +290,31 @@ def test_nothing_to_replay_while_the_chat_on_screen_is_still_working():
     rules.on_status("workspace", "pane", "working", now=1)
     assert rules.replay_target() is None
     assert FocusRules().replay_target() is None
+
+
+def test_replay_memory_survives_a_restart():
+    before = FocusRules()
+    before.on_focus("workspace", now=0)
+    before.on_status("workspace", "older-pane", "done", now=1)
+    before.on_status("workspace", "newer-pane", "done", now=2)
+    before.on_status("elsewhere", "working-pane", "working", now=3)
+    after = FocusRules()
+    after.load_replay_memory(before.replay_memory())
+    after.on_focus("workspace", now=0)
+    assert after.replay_target() == Speak("newer-pane")
+
+
+def test_a_remembered_reply_is_not_treated_as_a_new_transition():
+    after = FocusRules()
+    after.load_replay_memory([{"pane": "pane", "workspaces": ["workspace", None]}])
+    after.on_focus("sidebar", now=0)
+    assert after.on_status("chat", "pane", "working", now=1) is None
+    assert after.replay_target() is None
+
+
+def test_remembered_replies_rank_below_new_ones():
+    after = FocusRules()
+    after.load_replay_memory([{"pane": "old-pane", "workspaces": ["workspace", None]}])
+    after.on_focus("workspace", now=0)
+    after.on_status("workspace", "new-pane", "done", now=5)
+    assert after.replay_target() == Speak("new-pane")

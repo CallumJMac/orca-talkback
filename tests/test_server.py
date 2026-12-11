@@ -488,3 +488,25 @@ def test_replay_over_http_returns_whether_it_replayed(server_url):
     request = urllib.request.Request(f"{base_url}/replay", data=b"{}", headers={"content-type": "application/json"}, method="POST")
     with urllib.request.urlopen(request, timeout=5) as response:
         assert json.loads(response.read()) == {"ok": True, "replayed": False}
+
+
+def test_replay_works_after_a_daemon_restart(tmp_path):
+    memory = tmp_path / "replay.json"
+    first, _ = make_daemon({"pane-a": "Remembered reply."})
+    first._replay_memory_path = memory
+    first.handle_focus(focus_payload(FOCUSED))
+    first.handle_status(status_payload(FOCUSED, "pane-a", "working"))
+    first.handle_status(status_payload(FOCUSED, "pane-a", "done"))
+    second, speaker = make_daemon({"pane-a": "Remembered reply."})
+    second.load_replay_memory(memory)
+    assert second.handle_replay({"context": {"workspaceId": FOCUSED, "displayName": "Demo"}}) == {"ok": True, "replayed": True}
+    assert speaker.spoken == [["spoken: Remembered reply."]]
+
+
+def test_a_missing_or_broken_replay_memory_file_is_ignored(tmp_path):
+    daemon, _ = make_daemon({})
+    daemon.load_replay_memory(tmp_path / "missing.json")
+    broken = tmp_path / "broken.json"
+    broken.write_text("{not json")
+    daemon.load_replay_memory(broken)
+    assert daemon.handle_replay({}) == {"ok": True, "replayed": False}
