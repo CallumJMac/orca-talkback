@@ -141,7 +141,8 @@ The design document, with the full rules and trade-offs, is in [`docs/design.md`
 | To | Do |
 |---|---|
 | Mute or unmute the workspace or chat on screen | Click **🔊 Talkback** in Orca's status bar, or run **Talkback: Toggle for this workspace** from the command palette |
-| Mute everything | Run **Talkback: Toggle everywhere** (the status bar reads **🔇 Talkback off**) |
+| Keep every session silent (office mode) | Switch on **Office mode** in Orca's Settings → Plugins → Talkback, or run **Talkback: Toggle office mode** (the status bar reads **🔇 Talkback office**) |
+| In office mode, turn one session back on | Click **🔇 Talkback office** while that session is on screen |
 | Stop the current reply | Talk over it |
 | Hear the last reply again | Click **🗣️** in the status bar, or run **Talkback: Replay the last reply** (plugin 0.4.0 or newer) |
 

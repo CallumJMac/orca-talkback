@@ -47,6 +47,8 @@ class VoiceDaemon:
         # Voice mode: which workspaces the Talkback plugin muted, and each agent session's workspace ids.
         self._muted_workspace_ids: set[str] = set()
         self._off_everywhere = False
+        # In office mode, the workspaces you turned Talkback back on for.
+        self._allowed_workspace_ids: set[str] = set()
         self._session_workspace_ids: dict[str, set[str]] = {}
         self._speaker = speaker
         self._lookup_message = lookup_message
@@ -133,18 +135,24 @@ class VoiceDaemon:
     def handle_mutes(self, payload: dict) -> None:
         muted = payload.get("muted", [])
         off = payload.get("off", False)
-        if not isinstance(muted, list) or not all(isinstance(item, str) for item in muted) or not isinstance(off, bool):
-            raise ValueError("muted must be a list of strings and off a boolean")
+        allowed = payload.get("allowed", [])
+        if not all(isinstance(ids, list) and all(isinstance(item, str) for item in ids) for ids in (muted, allowed)):
+            raise ValueError("muted and allowed must be lists of strings")
+        if not isinstance(off, bool):
+            raise ValueError("off must be a boolean")
         with self._lock:
             self._muted_workspace_ids = set(muted)
             self._off_everywhere = off
+            self._allowed_workspace_ids = set(allowed)
 
     def voice_mode(self, session_id: str) -> bool:
-        """Whether an agent session should write a spoken line: Talkback on and its workspace not muted."""
+        """Whether an agent session should write a spoken line: its workspace is not muted, or in office
+        mode (everything off) you turned it on."""
         with self._lock:
+            workspace_ids = self._session_workspace_ids.get(session_id, set())
             if self._off_everywhere:
-                return False
-            return not (self._session_workspace_ids.get(session_id, set()) & self._muted_workspace_ids)
+                return bool(workspace_ids & self._allowed_workspace_ids)
+            return not (workspace_ids & self._muted_workspace_ids)
 
     def load_replay_memory(self, path: Path) -> None:
         """Restore the finished panes an earlier run saved; a missing or broken file is ignored."""

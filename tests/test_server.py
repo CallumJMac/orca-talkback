@@ -510,3 +510,26 @@ def test_a_missing_or_broken_replay_memory_file_is_ignored(tmp_path):
     broken.write_text("{not json")
     daemon.load_replay_memory(broken)
     assert daemon.handle_replay({}) == {"ok": True, "replayed": False}
+
+
+def test_in_office_mode_only_sessions_you_turned_on_write_spoken_lines():
+    daemon, _ = make_daemon({})
+    daemon.handle_status({"paneKey": "pane-on", "state": "working", "workspaceId": "workspace-on", "sessionId": "session-on"})
+    daemon.handle_status({"paneKey": "pane-off", "state": "working", "workspaceId": "workspace-off", "sessionId": "session-off"})
+    daemon.handle_mutes({"muted": [], "off": True, "allowed": ["workspace-on"]})
+    assert daemon.voice_mode("session-on") is True
+    assert daemon.voice_mode("session-off") is False
+    assert daemon.voice_mode("unknown-session") is False
+
+
+def test_office_mode_without_an_allowed_list_keeps_everything_silent():
+    daemon, _ = make_daemon({})
+    daemon.handle_status({"paneKey": "pane", "state": "working", "workspaceId": "workspace", "sessionId": "session"})
+    daemon.handle_mutes({"muted": [], "off": True})
+    assert daemon.voice_mode("session") is False
+
+
+def test_the_allowed_list_must_be_strings():
+    daemon, _ = make_daemon({})
+    with pytest.raises(ValueError):
+        daemon.handle_mutes({"muted": [], "off": True, "allowed": [3]})
